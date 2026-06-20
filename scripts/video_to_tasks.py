@@ -124,6 +124,93 @@ def list_videos(repo: Path) -> list[VideoItem]:
     return items
 
 
+def unique_target(path: Path) -> Path:
+    if not path.exists():
+        return path
+    index = 2
+    while True:
+        candidate = path.with_name(f"{path.stem}-{index}{path.suffix}")
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
+def copy_transcript_sidecars(source_video: Path, target_video: Path) -> list[Path]:
+    copied: list[Path] = []
+    for suffix in TRANSCRIPT_SUFFIXES:
+        source = source_video.with_name(source_video.stem + suffix)
+        if not source.exists():
+            continue
+        target = target_video.with_name(target_video.stem + suffix)
+        target = unique_target(target)
+        shutil.copy2(source, target)
+        copied.append(target)
+    return copied
+
+
+def import_recording(repo: Path, source: str) -> int:
+    input_dir, _, _ = ensure_dirs(repo)
+    source_path = Path(source).expanduser()
+
+    if re.match(r"^https?://", source):
+        print(
+            "URL import is not implemented yet. Download the recording locally, then run "
+            f"`python3 scripts/video_to_tasks.py import --source <path>` or place it in {rel(input_dir, repo)}.",
+            file=sys.stderr,
+        )
+        return 6
+
+    if not source_path.exists():
+        print(
+            json.dumps(
+                {
+                    "imported": [],
+                    "input_dir": rel(input_dir, repo),
+                    "message": "Source path was not accessible. Put the recording in the input folder manually.",
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 3
+
+    candidates = [source_path] if source_path.is_file() else sorted(source_path.iterdir())
+    imported = []
+    for candidate in candidates:
+        if not candidate.is_file() or candidate.suffix.lower() not in VIDEO_EXTS:
+            continue
+        target = unique_target(input_dir / candidate.name)
+        if candidate.resolve() == target.resolve():
+            target = candidate
+            sidecars = []
+        else:
+            shutil.copy2(candidate, target)
+            sidecars = copy_transcript_sidecars(candidate, target)
+        imported.append(
+            {
+                "video": rel(target, repo),
+                "transcripts": [rel(path, repo) for path in sidecars],
+            }
+        )
+
+    if not imported:
+        print(
+            json.dumps(
+                {
+                    "imported": [],
+                    "input_dir": rel(input_dir, repo),
+                    "message": "No supported video files were found. Put recordings in the input folder manually.",
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 4
+
+    print(json.dumps({"imported": imported, "input_dir": rel(input_dir, repo)}, indent=2, ensure_ascii=False))
+    return 0
+
+
 def resolve_video(repo: Path, video_name: str) -> Path:
     input_dir, output_dir, processed_dir = ensure_dirs(repo)
     candidate = Path(video_name).expanduser()
@@ -151,6 +238,22 @@ def read_openai_key(repo: Path) -> tuple[str | None, str | None]:
             if key.strip() == "OPENAI_API_KEY" and raw.strip():
                 return raw.strip().strip('"').strip("'"), rel(candidate, repo)
     return None, None
+
+
+def setup_env(repo: Path) -> Path:
+    env_path = repo / ".env"
+    if env_path.exists():
+        return env_path
+    example = repo / ".env.example"
+    if example.exists():
+        shutil.copy2(example, env_path)
+    else:
+        env_path.write_text(
+            "# Local API keys for video-to-tasks. Do not commit this file.\n"
+            "OPENAI_API_KEY=\n",
+            encoding="utf-8",
+        )
+    return env_path
 
 
 def extract_audio(video: VideoItem) -> bool:
@@ -458,11 +561,35 @@ def cmd_check(args: argparse.Namespace) -> int:
         "processed_dir": rel(processed_dir, repo),
         "ffmpeg": tool_available("ffmpeg"),
         "ffprobe": tool_available("ffprobe"),
+        "env_file": rel(repo / ".env", repo) if (repo / ".env").exists() else None,
+        "env_example": rel(repo / ".env.example", repo) if (repo / ".env.example").exists() else None,
         "openai_key_present": bool(openai_key),
         "openai_key_source": key_source,
         "videos": [item.to_dict(repo) for item in list_videos(repo)],
     }
     print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    return import_recording(Path(args.repo).resolve(), args.source)
+
+
+def cmd_setup_env(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    env_path = setup_env(repo)
+    _, source = read_openai_key(repo)
+    print(
+        json.dumps(
+            {
+                "env_file": rel(env_path, repo),
+                "openai_key_present": source is not None,
+                "message": "Add OPENAI_API_KEY to this file before using OpenAI transcription.",
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 
@@ -512,6 +639,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     check_p = sub.add_parser("check", help="Report workflow state")
     check_p.set_defaults(func=cmd_check)
+
+    import_p = sub.add_parser("import", help="Copy an accessible recording or recording folder into workflow input")
+    import_p.add_argument("--source", required=True, help="Local video file or directory containing recordings")
+    import_p.set_defaults(func=cmd_import)
+
+    setup_env_p = sub.add_parser("setup-env", help="Create local .env from .env.example when missing")
+    setup_env_p.set_defaults(func=cmd_setup_env)
 
     prepare_p = sub.add_parser("prepare", help="Extract local audio for videos")
     prepare_p.set_defaults(func=cmd_prepare)

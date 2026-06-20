@@ -38,6 +38,14 @@ OpenAI transcription is allowed only when:
 - `OPENAI_API_KEY` is available
 - the user explicitly approves using the key for the video
 
+If no local `.env` file exists, create one from `.env.example`:
+
+```bash
+python3 scripts/video_to_tasks.py setup-env
+```
+
+Then ask the user to add `OPENAI_API_KEY` to `.env`. Do not ask the user to paste the key into chat.
+
 Required permission prompt:
 
 ```text

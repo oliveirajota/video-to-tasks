@@ -14,12 +14,14 @@ Use this skill to follow the `video-to-tasks` workflow. The workflow is transcri
    - Otherwise create local workflow folders with `scripts/video_to_tasks.py init`.
 
 2. Intake the recording.
-   - Ask the user to place videos under `docs/video-to-tasks/input/`.
+   - If the user gives an accessible local path, run `scripts/video_to_tasks.py import --source <path>` to copy it into `docs/video-to-tasks/input/`.
+   - If the path is not accessible, run `scripts/video_to_tasks.py init` and ask the user to place videos under `docs/video-to-tasks/input/`.
    - Prefer focused recordings where the user points, marks, and speaks through desired changes.
 
 3. Prepare transcript.
    - Run `scripts/video_to_tasks.py check`.
    - Run `scripts/video_to_tasks.py prepare` to extract local audio.
+   - If OpenAI transcription is needed and `.env` is missing, run `scripts/video_to_tasks.py setup-env` and ask the user to add `OPENAI_API_KEY` to `.env`.
    - Continue only when a transcript exists, or when the user explicitly approves OpenAI transcription.
    - Do not use API transcription without explicit approval.
 

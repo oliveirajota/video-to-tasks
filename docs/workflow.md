@@ -4,11 +4,19 @@
 
 ## 1. Intake
 
-The user places one or more recordings in:
+The workflow uses a managed input folder:
 
 ```text
 docs/video-to-tasks/input/
 ```
+
+If the user provides a path that the agent or script can access, import it first:
+
+```bash
+python3 scripts/video_to_tasks.py import --source /path/to/recording-or-folder
+```
+
+If the path is not accessible, the workflow creates the input folder and asks the user to place one or more recordings there manually.
 
 The workflow checks for:
 
@@ -25,6 +33,14 @@ Supported transcript paths:
 
 - manual transcript beside the video
 - OpenAI transcription only after explicit user approval
+
+When OpenAI transcription is requested and no `.env` exists, run:
+
+```bash
+python3 scripts/video_to_tasks.py setup-env
+```
+
+Then ask the user to add `OPENAI_API_KEY` to `.env`. The workflow should never ask the user to paste the key into chat.
 
 Without a transcript, the workflow should not generate final tasks. It should ask for a transcript or request approval to use OpenAI transcription when a key is available.
 

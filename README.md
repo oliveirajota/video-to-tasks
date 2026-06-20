@@ -29,7 +29,15 @@ Record a short screenshare of the actual thing you want changed:
 - Record separate videos for unrelated topics, or clearly announce sections.
 - Avoid secrets, credentials, private customer data, tokens, passwords, and sensitive dashboards unless they are intentionally sanitized.
 
-Put recordings in:
+If an agent or script can access the recording path, point it at the file or folder and let the workflow organize it:
+
+```bash
+python3 scripts/video_to_tasks.py import --source /path/to/recording-or-folder
+```
+
+The command copies supported local videos into the managed input folder and also copies matching transcript sidecars when present.
+
+If the path is not accessible, initialize the workflow folders and put recordings manually in:
 
 ```text
 docs/video-to-tasks/input/
@@ -38,7 +46,7 @@ docs/video-to-tasks/input/
 ## How The Workflow Handles The Video
 
 1. **Prepare the video**
-   - Find recordings in `docs/video-to-tasks/input/`.
+   - Import an accessible recording path into `docs/video-to-tasks/input/`, or create the folder and ask the user to place recordings there.
    - Extract audio locally with `ffmpeg`.
    - Detect an existing transcript if the user already provided one.
 
@@ -90,7 +98,13 @@ See [NOTICE.md](NOTICE.md) and [docs/watch-video-attribution.md](docs/watch-vide
 python3 scripts/video_to_tasks.py init
 ```
 
-Add a video to:
+Import an accessible local recording:
+
+```bash
+python3 scripts/video_to_tasks.py import --source /path/to/recording-or-folder
+```
+
+If the path is not accessible, add a video manually to:
 
 ```text
 docs/video-to-tasks/input/
@@ -106,6 +120,12 @@ python3 scripts/video_to_tasks.py extract-frames --video <video-file-name>
 ```
 
 If a transcript is missing, either add a transcript file manually or use OpenAI transcription after explicit approval:
+
+```bash
+python3 scripts/video_to_tasks.py setup-env
+```
+
+Add `OPENAI_API_KEY` to `.env`, then run OpenAI transcription only after approving API use for the video:
 
 ```bash
 python3 scripts/video_to_tasks.py transcribe-openai --video <video-file-name> --confirm-openai
