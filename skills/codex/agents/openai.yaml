@@ -1,0 +1,3 @@
+display_name: Video To Tasks
+short_description: Turn recorded walkthroughs into requirements, tasks, QA notes, and validation artifacts.
+default_prompt: "Use $video-to-tasks to process this recorded walkthrough into task-ready artifacts."

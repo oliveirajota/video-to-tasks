@@ -1,0 +1,24 @@
+.env
+.env.*
+*.pem
+*.key
+*.token
+*.secret
+__pycache__/
+*.pyc
+.DS_Store
+
+# Workflow input/output artifacts
+docs/video-to-tasks/input/
+docs/video-to-tasks/output/
+docs/video-to-tasks/processed/
+
+# Temporary media artifacts
+*.wav
+*.mp3
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.m4v
+*.avi
