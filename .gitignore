@@ -8,11 +8,15 @@
 __pycache__/
 *.pyc
 .DS_Store
+*:Zone.Identifier
 
 # Workflow input/output artifacts
 docs/video-to-tasks/input/
 docs/video-to-tasks/output/
 docs/video-to-tasks/processed/
+
+# Local/private planning notes
+docs/private-planning/
 
 # Temporary media artifacts
 *.wav
