@@ -126,7 +126,7 @@ Accepted transcript names include:
 
 ## Repository Contents
 
-- `docs/`: workflow documentation.
+- `docs/`: workflow documentation, including the transcription integration roadmap.
 - `scripts/`: deterministic helper scripts.
 - `templates/`: artifact templates for requirements, tasks, QA, and validation.
 - `skills/`: Codex and Claude adapter skills.

@@ -4,6 +4,8 @@ The transcript is the organizing spine of `video-to-tasks`.
 
 Frames provide visual grounding, but the transcript explains user intent: what should change, why it matters, and where the important moments are.
 
+For current and planned transcription providers, see [transcription-roadmap.md](transcription-roadmap.md).
+
 ## Supported Modes
 
 ### Manual Transcript
