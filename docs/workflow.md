@@ -89,7 +89,7 @@ Recommended output files:
 - task list
 - QA script
 - validation plan
-- optional issue-card suggestions
+- optional issue-card suggestions that can be copied into Jira, GitHub Issues, Linear, GitLab Issues, or similar task trackers
 
 Generated outputs live under:
 

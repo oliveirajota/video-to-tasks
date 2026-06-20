@@ -35,7 +35,7 @@ V1 will include documentation, templates, helper scripts, and Codex/Claude skill
   - Transcript can be manually provided or generated through OpenAI only when the user provides an API key and explicitly approves use.
   - Visual frames are extracted from the video to capture UI state, cursor movement, marked areas, and before/after evidence.
   - Transcript timestamps are combined with frame timestamps so spoken references like "this field" can be tied to concrete screenshots.
-  - The workflow maps the findings into structured outputs: requirements, affected areas, implementation plan, task list, QA script, validation notes, and optional issue-card suggestions.
+  - The workflow maps the findings into structured outputs: requirements, affected areas, implementation plan, task list, QA script, validation notes, and optional issue-card suggestions that can feed tools like Jira, GitHub Issues, Linear, or similar task trackers.
   - Source video/audio/transcript are archived after processing; generated task artifacts remain in the output folder.
 
 - Reuse `watch-video` code carefully:
@@ -57,5 +57,5 @@ V1 will include documentation, templates, helper scripts, and Codex/Claude skill
 
 - Repo name and folder: `video-to-tasks`.
 - V1 supports manual transcripts and explicit user-approved OpenAI transcription only.
-- V1 does not integrate directly with Jira, Linear, GitHub Issues, or EPIC yet; it generates task artifacts that can later feed those systems.
+- V1 does not integrate directly with Jira, Linear, GitHub Issues, GitLab Issues, or similar task trackers yet; it generates task artifacts that can later feed those systems.
 - Existing `codex-skills` repo and current `video-explanation-workflow` skill are not changed during this extraction.

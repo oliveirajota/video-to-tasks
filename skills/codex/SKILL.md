@@ -42,5 +42,5 @@ Use this skill to follow the `video-to-tasks` workflow. The workflow is transcri
 
 - Do not commit videos, extracted audio, generated transcripts, frame dumps, `.env`, or API keys.
 - Do not infer UI details from transcript alone when the user points or says "this/here"; inspect frames.
-- Do not create Jira, Linear, GitHub Issues, or EPIC cards automatically unless the user explicitly asks.
+- Do not create external issue cards automatically unless the user explicitly asks. Issue-card drafts can map to tools like Jira, GitHub Issues, Linear, GitLab Issues, or similar task trackers.
 - Attribute the video-inspection pattern to `bradautomates/claude-video` when discussing source inspiration.

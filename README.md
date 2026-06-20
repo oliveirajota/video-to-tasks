@@ -68,7 +68,7 @@ docs/video-to-tasks/input/
    - Task list.
    - QA script.
    - Validation notes.
-   - Optional issue-card suggestions.
+   - Optional issue-card suggestions that can later be copied into tools like Jira, GitHub Issues, Linear, or similar task trackers.
 
 6. **Archive source media**
    - Move source video, extracted audio, and transcript into `docs/video-to-tasks/processed/`.
@@ -147,6 +147,7 @@ Accepted transcript names include:
 ## Repository Contents
 
 - `docs/`: workflow documentation, including the transcription integration roadmap.
+- `docs/integration-roadmap.md`: planned integrations for issue/task trackers such as Jira and GitHub Issues.
 - `scripts/`: deterministic helper scripts.
 - `templates/`: artifact templates for requirements, tasks, QA, and validation.
 - `skills/`: Codex and Claude adapter skills.
