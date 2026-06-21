@@ -21,8 +21,10 @@ Use this skill to follow the `video-to-tasks` workflow. The workflow is transcri
 3. Prepare transcript.
    - Run `scripts/video_to_tasks.py check`.
    - Run `scripts/video_to_tasks.py prepare` to extract local audio.
+   - If a local Whisper command or command template is already configured, use `scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper`; the default VTT output preserves timestamps for frame planning.
    - If OpenAI transcription is needed and `.env` is missing, run `scripts/video_to_tasks.py setup-env` and ask the user to add `OPENAI_API_KEY` to `.env`.
    - Continue only when a transcript exists, or when the user explicitly approves OpenAI transcription.
+   - Do not install Whisper from this workflow; use only an externally configured local command.
    - Do not use API transcription without explicit approval.
 
 4. Build evidence.

@@ -13,6 +13,7 @@ For current and planned transcription providers, see [transcription-roadmap.md](
 Use manual transcript mode when:
 
 - no API key is available
+- no local transcription provider is configured
 - the user does not approve API transcription
 - the recording contains sensitive audio
 - the user already has a transcript
@@ -22,13 +23,39 @@ Accepted filenames:
 ```text
 <video-stem>.transcript.md
 <video-stem>.transcript.txt
+<video-stem>.transcript.srt
+<video-stem>.transcript.vtt
 <video-stem>_transcript.md
 <video-stem>_transcript.txt
+<video-stem>_transcript.srt
+<video-stem>_transcript.vtt
 <video-stem>.md
 <video-stem>.txt
 <video-stem>.srt
 <video-stem>.vtt
 ```
+
+### Local Whisper
+
+Local Whisper transcription is available when Whisper or a compatible wrapper is already installed and configured outside this repository.
+
+Use the default local command path:
+
+```bash
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper
+```
+
+Local Whisper defaults to `--output-format vtt`, preserving timestamps for frame planning. Use `--output-format txt` only when timestamped output is not needed.
+
+For custom local runners, including Docker wrappers, provide a command template:
+
+```bash
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --command-template 'whisper {audio} --model {model} --output_dir {output_dir} --output_format {output_format}'
+```
+
+Supported placeholders are `{audio}`, `{audio_dir}`, `{output_dir}`, `{transcript}`, `{stem}`, `{model}`, and `{output_format}`.
+
+This repository does not install Whisper, pull Docker images, or configure CUDA/PyTorch. Use upstream [OpenAI Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or [whisper.cpp](https://github.com/ggml-org/whisper.cpp) documentation for runtime setup.
 
 ### OpenAI Transcription
 
@@ -64,4 +91,4 @@ python3 scripts/video_to_tasks.py transcribe-openai --video <video-file-name> --
 - Do not commit `.env` files.
 - Do not commit extracted audio.
 - Do not commit generated transcripts unless the project intentionally treats them as shareable output.
-- Prefer manual transcript for sensitive material.
+- Prefer manual transcript or local transcription for sensitive material.

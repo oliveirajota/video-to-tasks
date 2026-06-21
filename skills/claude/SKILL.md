@@ -13,16 +13,18 @@ Follow the repository workflow in `README.md`, `docs/workflow.md`, and `docs/tra
 2. If the path is not accessible, run `scripts/video_to_tasks.py init` and ask the user to place videos under `docs/video-to-tasks/input/`.
 3. Run `scripts/video_to_tasks.py check`.
 4. Ensure a transcript exists.
-5. If no transcript exists, ask the user for a manual transcript or request explicit approval before OpenAI transcription.
-6. If OpenAI transcription is needed and `.env` is missing, run `scripts/video_to_tasks.py setup-env` and ask the user to add `OPENAI_API_KEY` to `.env`.
-7. Run `frame-plan` and `extract-frames`.
-8. Inspect transcript and selected frames together.
-9. Write requirements, tasks, QA, and validation notes under `docs/video-to-tasks/output/`.
+5. If no transcript exists and local Whisper is already configured, run `scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper`; the default VTT output preserves timestamps for frame planning.
+6. If no transcript exists, ask the user for a manual transcript or request explicit approval before OpenAI transcription.
+7. If OpenAI transcription is needed and `.env` is missing, run `scripts/video_to_tasks.py setup-env` and ask the user to add `OPENAI_API_KEY` to `.env`.
+8. Run `frame-plan` and `extract-frames`.
+9. Inspect transcript and selected frames together.
+10. Write requirements, tasks, QA, and validation notes under `docs/video-to-tasks/output/`.
 
 ## Rules
 
 - Treat the transcript as the user intent source.
 - Treat frames as visual evidence for spoken references like "this" and "here".
 - Do not ask the user to paste API keys into chat; use `.env`.
+- Do not install Whisper from this workflow; use only an externally configured local command.
 - Never use transcription APIs without explicit user approval.
 - Never commit source videos, audio, transcript files, frame dumps, `.env`, or API keys.

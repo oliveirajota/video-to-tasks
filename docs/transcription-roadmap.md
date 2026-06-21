@@ -7,6 +7,7 @@
 | Provider | Status | Best for | Notes |
 | --- | --- | --- | --- |
 | OpenAI Speech-to-Text | Integrated | General transcription, multilingual audio, simple API integration | Available through `transcribe-openai`. Requires `OPENAI_API_KEY` and explicit user approval before audio is sent to the API. |
+| Local Whisper command | Integrated | Offline/private transcription and cost control | Available through `transcribe-local --provider whisper`. Requires Whisper or a compatible wrapper to be installed/configured outside this repo. |
 
 ## Future Integrations
 
@@ -14,7 +15,7 @@ These providers are candidates for future transcription integrations.
 
 | Provider | Planned use case | Why it matters |
 | --- | --- | --- |
-| Self-hosted Whisper / faster-whisper / whisper.cpp | Offline/private transcription and cost control | Useful when the user does not want to send audio to third-party APIs. This should be the first privacy-first local option. |
+| faster-whisper / whisper.cpp adapters | Faster or specialized local transcription runners | Useful when a project needs a different local runtime while keeping the same transcript normalization flow. |
 | Deepgram | Realtime transcription, voice agents, live captions | Strong candidate for low-latency and streaming workflows. |
 | AssemblyAI | Transcription plus audio intelligence | Useful for richer speech analysis beyond raw transcripts. |
 | Google Cloud Speech-to-Text | Enterprise Google Cloud environments | Good fit when projects already run on Google Cloud. |
@@ -26,7 +27,7 @@ These providers are candidates for future transcription integrations.
 
 ## Recommended Priority
 
-1. Self-hosted Whisper / faster-whisper: add a private local path with no API key requirement.
+1. Harden local provider adapters for faster-whisper and whisper.cpp when specific runtimes are needed.
 2. Deepgram: add a strong realtime/streaming provider.
 3. AssemblyAI: add a provider focused on transcription plus audio intelligence.
 4. Google, AWS, and Azure: add cloud providers when enterprise deployment needs justify them.
@@ -53,4 +54,3 @@ This roadmap was derived from the initial transcription-provider research note t
 - ElevenLabs Scribe
 - Gladia
 - Self-hosted Whisper variants
-
