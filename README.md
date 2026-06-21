@@ -18,10 +18,15 @@ The workflow is transcript-first. It extracts or receives the spoken explanation
 
 ## Recent Updates
 
-- Added `transcribe-local` for locally configured Whisper-compatible transcription.
-- Local Whisper defaults to timestamped VTT output so `frame-plan` can extract frames around real transcript moments.
-- Added command-template support for custom local runners, including Docker wrappers, without making this repo responsible for installing Whisper.
+### v0.1.0 - Local Whisper Integration
+
+- Added `transcribe-local` for local transcription providers, with Whisper as the first supported provider.
+- Local Whisper output now defaults to timestamped VTT so `frame-plan` can extract frames around real spoken moments.
+- Added `--output-format vtt|srt|txt` for local transcription output control.
+- Added `--command-template` and `VIDEO_TO_TASKS_WHISPER_COMMAND_TEMPLATE` support for custom local runners, including Docker wrappers.
+- Updated transcript discovery to prefer timestamped `.transcript.vtt` and `.transcript.srt` files before plain text or Markdown transcripts.
 - Updated the transcription docs, roadmap, and agent skills so local transcription sits beside manual transcripts and OpenAI API transcription.
+- The repository still does not install Whisper, pull Docker images, or configure CUDA/PyTorch; it only integrates with local transcription commands that are already configured outside the repo.
 
 ## How To Record A Useful Video
 
