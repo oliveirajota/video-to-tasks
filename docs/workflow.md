@@ -23,6 +23,7 @@ The workflow checks for:
 - supported video files
 - existing transcripts
 - available local dependencies such as `ffmpeg` and `ffprobe`
+- optional local Whisper command availability
 - optional OpenAI API key presence without printing the key
 
 ## 2. Transcript
@@ -32,7 +33,14 @@ The transcript is required because it captures the user's intent.
 Supported transcript paths:
 
 - manual transcript beside the video
+- local Whisper transcription through an externally configured command
 - OpenAI transcription only after explicit user approval
+
+When local Whisper is already installed or configured, run:
+
+```bash
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper
+```
 
 When OpenAI transcription is requested and no `.env` exists, run:
 
@@ -42,7 +50,7 @@ python3 scripts/video_to_tasks.py setup-env
 
 Then ask the user to add `OPENAI_API_KEY` to `.env`. The workflow should never ask the user to paste the key into chat.
 
-Without a transcript, the workflow should not generate final tasks. It should ask for a transcript or request approval to use OpenAI transcription when a key is available.
+Without a transcript, the workflow should not generate final tasks. It should ask for a transcript, use a configured local provider, or request approval to use OpenAI transcription when a key is available.
 
 ## 3. Important Moment Detection
 

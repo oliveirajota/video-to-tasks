@@ -16,6 +16,13 @@ What work should be done based on this recorded explanation?
 
 The workflow is transcript-first. It extracts or receives the spoken explanation, finds intent-rich moments like "this button", "when I click here", "the problem is here", and "this should become", then extracts frames around those moments. An AI agent reviews the transcript plus the targeted frames to produce requirements, implementation tasks, QA notes, and validation plans.
 
+## Recent Updates
+
+- Added `transcribe-local` for locally configured Whisper-compatible transcription.
+- Local Whisper defaults to timestamped VTT output so `frame-plan` can extract frames around real transcript moments.
+- Added command-template support for custom local runners, including Docker wrappers, without making this repo responsible for installing Whisper.
+- Updated the transcription docs, roadmap, and agent skills so local transcription sits beside manual transcripts and OpenAI API transcription.
+
 ## How To Record A Useful Video
 
 Record a short screenshare of the actual thing you want changed:
@@ -52,8 +59,9 @@ docs/video-to-tasks/input/
 
 2. **Get a transcript**
    - Use a manually provided transcript when available.
+   - Or use a locally configured Whisper-compatible command.
    - Or use OpenAI transcription only when an `OPENAI_API_KEY` exists and the user explicitly approves.
-   - If no key or approval exists, ask the user to provide a transcript manually.
+   - If no transcript provider is configured or approved, ask the user to provide a transcript manually.
 
 3. **Find important moments**
    - Scan the transcript for phrases that indicate visual intent, desired behavior, bugs, clicks, buttons, fields, errors, reloads, and expected results.
@@ -119,7 +127,25 @@ python3 scripts/video_to_tasks.py frame-plan --video <video-file-name>
 python3 scripts/video_to_tasks.py extract-frames --video <video-file-name>
 ```
 
-If a transcript is missing, either add a transcript file manually or use OpenAI transcription after explicit approval:
+If a transcript is missing, add a transcript file manually, use a local transcription integration, or use OpenAI transcription after explicit approval.
+
+Use local Whisper when it is already installed or configured outside this repo:
+
+```bash
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper
+```
+
+Local Whisper defaults to `--output-format vtt`, preserving timestamps for `frame-plan`.
+
+For non-default local setups, including Docker-based Whisper wrappers, provide a command template:
+
+```bash
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --command-template 'whisper {audio} --model {model} --output_dir {output_dir} --output_format {output_format}'
+```
+
+This repository only integrates with local transcription commands; it does not install or configure Whisper. Use the upstream [OpenAI Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), or [whisper.cpp](https://github.com/ggml-org/whisper.cpp) documentation for installation/runtime setup.
+
+To use OpenAI transcription instead, create a local `.env` file:
 
 ```bash
 python3 scripts/video_to_tasks.py setup-env
@@ -136,8 +162,12 @@ Accepted transcript names include:
 ```text
 <video-stem>.transcript.md
 <video-stem>.transcript.txt
+<video-stem>.transcript.srt
+<video-stem>.transcript.vtt
 <video-stem>_transcript.md
 <video-stem>_transcript.txt
+<video-stem>_transcript.srt
+<video-stem>_transcript.vtt
 <video-stem>.md
 <video-stem>.txt
 <video-stem>.srt

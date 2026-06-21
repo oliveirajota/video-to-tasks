@@ -6,9 +6,11 @@ import json
 import mimetypes
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -18,14 +20,18 @@ from pathlib import Path
 
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}
 TRANSCRIPT_SUFFIXES = [
+    ".transcript.vtt",
+    ".transcript.srt",
     ".transcript.md",
     ".transcript.txt",
+    "_transcript.vtt",
+    "_transcript.srt",
     "_transcript.md",
     "_transcript.txt",
+    ".vtt",
+    ".srt",
     ".md",
     ".txt",
-    ".srt",
-    ".vtt",
 ]
 INTENT_PATTERNS = [
     "this",
@@ -53,10 +59,11 @@ TIMESTAMP_RE = re.compile(
     r"(?P<h>\d{1,2}:)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,](?P<ms>\d{1,3}))?"
 )
 VTT_RANGE_RE = re.compile(
-    r"(?P<start>\d{2}:\d{2}:\d{2}[.,]\d{3})\s+-->\s+"
-    r"(?P<end>\d{2}:\d{2}:\d{2}[.,]\d{3})"
+    r"(?P<start>(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})\s+-->\s+"
+    r"(?P<end>(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})"
 )
 TAG_RE = re.compile(r"<[^>]+>")
+LOCAL_TRANSCRIPT_EXTS = [".transcript.vtt", ".transcript.srt", ".transcript.md", ".vtt", ".srt", ".md", ".txt"]
 
 
 @dataclass
@@ -344,6 +351,101 @@ def transcribe_openai(repo: Path, video_name: str, model: str, force: bool) -> i
     return 0
 
 
+def format_command_template(template: str, values: dict[str, str]) -> list[str]:
+    try:
+        tokens = shlex.split(template)
+        return [token.format(**values) for token in tokens]
+    except KeyError as exc:
+        raise SystemExit(f"Unknown command-template placeholder: {exc.args[0]}") from exc
+    except ValueError as exc:
+        raise SystemExit(f"Invalid command template: {exc}") from exc
+
+
+def find_generated_transcript(output_dir: Path, stem: str) -> Path | None:
+    exact_names = [stem + suffix for suffix in LOCAL_TRANSCRIPT_EXTS]
+    for name in exact_names:
+        candidate = output_dir / name
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    generated = sorted(
+        path
+        for path in output_dir.rglob("*")
+        if path.is_file() and path.suffix.lower() in {".md", ".txt", ".srt", ".vtt"}
+    )
+    return generated[0] if generated else None
+
+
+def transcribe_local(
+    repo: Path,
+    video_name: str,
+    provider: str,
+    model: str,
+    output_format: str,
+    command_template: str | None,
+    force: bool,
+) -> int:
+    if provider != "whisper":
+        print(f"Unsupported local transcription provider: {provider}", file=sys.stderr)
+        return 2
+    video_path = resolve_video(repo, video_name)
+    if not video_path.exists():
+        print(f"Video not found: {video_path}", file=sys.stderr)
+        return 3
+    item = VideoItem(video=video_path, audio=video_path.with_name(video_path.stem + ".wav"), transcript=find_transcript(video_path))
+    if item.transcript and not force:
+        print(json.dumps({"transcript_exists": rel(item.transcript, repo), "skipped": True}, indent=2))
+        return 0
+    extract_audio(item)
+
+    template = command_template or os.environ.get("VIDEO_TO_TASKS_WHISPER_COMMAND_TEMPLATE")
+    if not template and not tool_available("whisper"):
+        print(
+            "Local Whisper command was not found. Install/configure Whisper outside this repo, "
+            "or pass --command-template / VIDEO_TO_TASKS_WHISPER_COMMAND_TEMPLATE.",
+            file=sys.stderr,
+        )
+        return 6
+
+    transcript_suffix = ".transcript.md" if output_format == "txt" else f".transcript.{output_format}"
+    transcript_path = video_path.with_name(video_path.stem + transcript_suffix)
+    with tempfile.TemporaryDirectory(prefix="video-to-tasks-whisper-") as temp_name:
+        output_dir = Path(temp_name)
+        temp_transcript = output_dir / transcript_path.name
+        values = {
+            "audio": str(item.audio),
+            "audio_dir": str(item.audio.parent),
+            "output_dir": str(output_dir),
+            "transcript": str(temp_transcript),
+            "stem": video_path.stem,
+            "model": model,
+            "output_format": output_format,
+        }
+        if template:
+            cmd = format_command_template(template, values)
+        else:
+            cmd = ["whisper", str(item.audio), "--model", model, "--output_dir", str(output_dir), "--output_format", output_format]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            print(f"Local Whisper transcription failed: {result.stderr.strip()}", file=sys.stderr)
+            return 7
+        generated = find_generated_transcript(output_dir, video_path.stem)
+        if generated:
+            transcript_text = generated.read_text(encoding="utf-8", errors="ignore").strip()
+        else:
+            transcript_text = result.stdout.strip()
+        if not transcript_text:
+            print("Local Whisper transcription did not produce transcript text.", file=sys.stderr)
+            return 8
+        transcript_path.write_text(transcript_text + "\n", encoding="utf-8")
+    print(
+        json.dumps(
+            {"transcript": rel(transcript_path, repo), "provider": provider, "model": model, "output_format": output_format},
+            indent=2,
+        )
+    )
+    return 0
+
+
 def parse_stamp(value: str) -> float:
     value = value.replace(",", ".")
     parts = value.split(":")
@@ -561,6 +663,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         "processed_dir": rel(processed_dir, repo),
         "ffmpeg": tool_available("ffmpeg"),
         "ffprobe": tool_available("ffprobe"),
+        "local_whisper": tool_available("whisper"),
+        "local_whisper_command_template": bool(os.environ.get("VIDEO_TO_TASKS_WHISPER_COMMAND_TEMPLATE")),
         "env_file": rel(repo / ".env", repo) if (repo / ".env").exists() else None,
         "env_example": rel(repo / ".env.example", repo) if (repo / ".env.example").exists() else None,
         "openai_key_present": bool(openai_key),
@@ -614,6 +718,18 @@ def cmd_transcribe_openai(args: argparse.Namespace) -> int:
     return transcribe_openai(Path(args.repo).resolve(), args.video, args.model, args.force)
 
 
+def cmd_transcribe_local(args: argparse.Namespace) -> int:
+    return transcribe_local(
+        Path(args.repo).resolve(),
+        args.video,
+        args.provider,
+        args.model,
+        args.output_format,
+        args.command_template,
+        args.force,
+    )
+
+
 def cmd_frame_plan(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     video = resolve_video(repo, args.video)
@@ -656,6 +772,15 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe_p.add_argument("--confirm-openai", action="store_true")
     transcribe_p.add_argument("--force", action="store_true")
     transcribe_p.set_defaults(func=cmd_transcribe_openai)
+
+    local_transcribe_p = sub.add_parser("transcribe-local", help="Create transcript with a locally configured transcription provider")
+    local_transcribe_p.add_argument("--video", required=True)
+    local_transcribe_p.add_argument("--provider", default="whisper", choices=["whisper"])
+    local_transcribe_p.add_argument("--model", default="base")
+    local_transcribe_p.add_argument("--output-format", default="vtt", choices=["vtt", "srt", "txt"])
+    local_transcribe_p.add_argument("--command-template")
+    local_transcribe_p.add_argument("--force", action="store_true")
+    local_transcribe_p.set_defaults(func=cmd_transcribe_local)
 
     plan_p = sub.add_parser("frame-plan", help="Create timestamp plan from transcript intent")
     plan_p.add_argument("--video", required=True)
