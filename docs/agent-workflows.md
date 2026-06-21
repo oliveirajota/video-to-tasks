@@ -20,6 +20,16 @@ python3 scripts/video_to_tasks.py extract-frames --video <video-file-name>
 
 If local Whisper is unavailable, use an existing manual transcript or ask for explicit approval before using OpenAI transcription.
 
+If no transcript exists and no transcription path is ready, agents should stop and offer the user a concrete choice instead of guessing:
+
+```text
+I did not find a transcript or a ready transcription tool. How do you want to proceed?
+
+1. Install/configure local Whisper outside this repo, then I will rerun `check` and use `transcribe-local`.
+2. Use OpenAI API transcription. I will run `setup-env` if needed, you add `OPENAI_API_KEY` to `.env`, then I will ask for approval before transcribing.
+3. Provide a manual transcript file beside the video.
+```
+
 ## Claude Code
 
 - Project skill: `.claude/skills/video-to-tasks/SKILL.md`

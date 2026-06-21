@@ -26,6 +26,15 @@ Use this skill to follow the `video-to-tasks` workflow. The workflow is transcri
    - Continue only when a transcript exists, or when the user explicitly approves OpenAI transcription.
    - Do not install Whisper from this workflow; use only an externally configured local command.
    - Do not use API transcription without explicit approval.
+   - If no transcript exists and neither local Whisper nor an OpenAI key is ready, ask the user to choose:
+
+```text
+I did not find a transcript or a ready transcription tool. How do you want to proceed?
+
+1. Install/configure local Whisper outside this repo, then I will rerun `check` and use `transcribe-local`.
+2. Use OpenAI API transcription. I will run `setup-env` if needed, you add `OPENAI_API_KEY` to `.env`, then I will ask for approval before transcribing.
+3. Provide a manual transcript file beside the video.
+```
 
 4. Build evidence.
    - Run `frame-plan` for the target video.

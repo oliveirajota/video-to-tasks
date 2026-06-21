@@ -16,9 +16,19 @@ Follow the repository workflow in `README.md`, `docs/workflow.md`, and `docs/tra
 5. If no transcript exists and local Whisper is already configured, run `scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper`; the default VTT output preserves timestamps for frame planning.
 6. If no transcript exists, ask the user for a manual transcript or request explicit approval before OpenAI transcription.
 7. If OpenAI transcription is needed and `.env` is missing, run `scripts/video_to_tasks.py setup-env` and ask the user to add `OPENAI_API_KEY` to `.env`.
-8. Run `frame-plan` and `extract-frames`.
-9. Inspect transcript and selected frames together.
-10. Write requirements, tasks, QA, and validation notes under `docs/video-to-tasks/output/`.
+8. If no transcript exists and neither local Whisper nor an OpenAI key is ready, ask the user to choose:
+
+```text
+I did not find a transcript or a ready transcription tool. How do you want to proceed?
+
+1. Install/configure local Whisper outside this repo, then I will rerun `check` and use `transcribe-local`.
+2. Use OpenAI API transcription. I will run `setup-env` if needed, you add `OPENAI_API_KEY` to `.env`, then I will ask for approval before transcribing.
+3. Provide a manual transcript file beside the video.
+```
+
+9. Run `frame-plan` and `extract-frames`.
+10. Inspect transcript and selected frames together.
+11. Write requirements, tasks, QA, and validation notes under `docs/video-to-tasks/output/`.
 
 ## Command Sequence
 

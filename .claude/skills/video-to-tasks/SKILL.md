@@ -18,6 +18,15 @@ Follow this repository's transcript-first workflow. Prefer the local files and s
    - Run `python3 scripts/video_to_tasks.py prepare`.
    - If no transcript exists and local Whisper is available, run `python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper`.
    - If OpenAI transcription is needed, use it only after explicit user approval and only after the user adds `OPENAI_API_KEY` to `.env`.
+   - If no transcript exists and neither local Whisper nor an OpenAI key is ready, stop and ask the user:
+
+```text
+I did not find a transcript or a ready transcription tool. How do you want to proceed?
+
+1. Install/configure local Whisper outside this repo, then I will rerun `check` and use `transcribe-local`.
+2. Use OpenAI API transcription. I will run `setup-env` if needed, you add `OPENAI_API_KEY` to `.env`, then I will ask for approval before transcribing.
+3. Provide a manual transcript file beside the video.
+```
 
 3. Build visual evidence.
    - Run `python3 scripts/video_to_tasks.py frame-plan --video <video-file-name>`.
