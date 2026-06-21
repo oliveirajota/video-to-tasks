@@ -19,6 +19,8 @@ from pathlib import Path
 
 
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}
+AUDIO_EXTS = {".wav"}
+FRAME_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 TRANSCRIPT_SUFFIXES = [
     ".transcript.vtt",
     ".transcript.srt",
@@ -64,6 +66,46 @@ VTT_RANGE_RE = re.compile(
 )
 TAG_RE = re.compile(r"<[^>]+>")
 LOCAL_TRANSCRIPT_EXTS = [".transcript.vtt", ".transcript.srt", ".transcript.md", ".vtt", ".srt", ".md", ".txt"]
+TASK_ITEM_RE = re.compile(r"^\s*[-*]\s+\[(?P<state>[ xX])\]\s+(?P<title>.+?)\s*$")
+FRAME_DOCS_START = "<!-- video-to-tasks-frame-docs:start -->"
+FRAME_DOCS_END = "<!-- video-to-tasks-frame-docs:end -->"
+RETENTION_POLICIES = {
+    "final-only": "Delete processing files and keep final artifacts only.",
+    "transcripts": "Keep transcripts plus final artifacts; delete source video, extracted audio, and frame extraction artifacts.",
+    "transcripts-audio": "Keep transcripts, extracted audio, and final artifacts; delete source video and frame extraction artifacts.",
+    "keep-all": "Keep all local processing files and final artifacts.",
+}
+PREFERENCES_DIR = ".video-to-tasks"
+PREFERENCES_FILE = "preferences.json"
+DEFAULT_PREFERENCES = {
+    "schema_version": 1,
+    "transcription": {
+        "preferred_method": None,
+    },
+    "artifacts": {
+        "output_language": None,
+        "embed_frame_docs": None,
+    },
+    "jira": {
+        "project": None,
+        "board": None,
+        "send_to_backlog": None,
+        "attach_frame_images": None,
+    },
+    "cleanup": {
+        "policy": None,
+    },
+}
+PREFERENCE_KEYS = {
+    "transcription.preferred_method": {"type": "choice", "choices": ["local-whisper", "openai", "manual"]},
+    "artifacts.output_language": {"type": "string"},
+    "artifacts.embed_frame_docs": {"type": "bool"},
+    "jira.project": {"type": "string"},
+    "jira.board": {"type": "string"},
+    "jira.send_to_backlog": {"type": "bool"},
+    "jira.attach_frame_images": {"type": "bool"},
+    "cleanup.policy": {"type": "choice", "choices": sorted(RETENTION_POLICIES)},
+}
 
 
 @dataclass
@@ -104,6 +146,67 @@ def ensure_dirs(repo: Path) -> tuple[Path, Path, Path]:
     return input_dir, output_dir, processed_dir
 
 
+def preferences_path(repo: Path) -> Path:
+    return repo / PREFERENCES_DIR / PREFERENCES_FILE
+
+
+def merge_defaults(defaults: dict, values: dict) -> dict:
+    merged = json.loads(json.dumps(defaults))
+    for key, value in values.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_defaults(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def read_preferences(repo: Path) -> tuple[dict, bool]:
+    path = preferences_path(repo)
+    if not path.exists():
+        return json.loads(json.dumps(DEFAULT_PREFERENCES)), False
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid preferences JSON in {path}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError(f"Preferences file must contain a JSON object: {path}")
+    return merge_defaults(DEFAULT_PREFERENCES, raw), True
+
+
+def write_preferences(repo: Path, preferences: dict) -> Path:
+    path = preferences_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(preferences, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def parse_preference_value(key: str, raw_value: str):
+    spec = PREFERENCE_KEYS[key]
+    if raw_value.lower() in {"null", "none", ""}:
+        return None
+    if spec["type"] == "bool":
+        lower = raw_value.lower()
+        if lower in {"true", "yes", "1", "on"}:
+            return True
+        if lower in {"false", "no", "0", "off"}:
+            return False
+        raise ValueError(f"{key} expects true or false.")
+    if spec["type"] == "choice":
+        if raw_value not in spec["choices"]:
+            choices = ", ".join(spec["choices"])
+            raise ValueError(f"{key} must be one of: {choices}.")
+        return raw_value
+    return raw_value
+
+
+def set_nested_value(values: dict, dotted_key: str, value) -> None:
+    parts = dotted_key.split(".")
+    target = values
+    for part in parts[:-1]:
+        target = target.setdefault(part, {})
+    target[parts[-1]] = value
+
+
 def tool_available(name: str) -> bool:
     return shutil.which(name) is not None
 
@@ -140,6 +243,18 @@ def unique_target(path: Path) -> Path:
         if not candidate.exists():
             return candidate
         index += 1
+
+
+def dedupe_paths(paths: list[Path]) -> list[Path]:
+    seen: set[Path] = set()
+    deduped: list[Path] = []
+    for path in paths:
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        deduped.append(path)
+    return deduped
 
 
 def copy_transcript_sidecars(source_video: Path, target_video: Path) -> list[Path]:
@@ -257,6 +372,7 @@ def setup_env(repo: Path) -> Path:
     else:
         env_path.write_text(
             "# Local API keys for video-to-tasks. Do not commit this file.\n"
+            "# Do not paste API keys into chat. Add them here and point the agent to this file.\n"
             "OPENAI_API_KEY=\n",
             encoding="utf-8",
         )
@@ -465,6 +581,293 @@ def format_stamp(seconds: float) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
+def resolve_repo_path(repo: Path, value: str | None) -> Path | None:
+    if not value:
+        return None
+    candidate = Path(value).expanduser()
+    if candidate.is_absolute():
+        return candidate
+    return repo / candidate
+
+
+def strip_markdown_links(text: str) -> str:
+    return re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+
+
+def normalize_task_title(text: str) -> str:
+    title = strip_markdown_links(text)
+    title = re.sub(r"`([^`]+)`", r"\1", title)
+    title = re.sub(r"\s+", " ", title).strip(" .")
+    if len(title) <= 120:
+        return title
+    return title[:117].rstrip() + "..."
+
+
+def parse_task_items(path: Path) -> list[dict]:
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    tasks: list[dict] = []
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        match = TASK_ITEM_RE.match(line)
+        if not match:
+            continue
+        raw_title = match.group("title").strip()
+        tasks.append(
+            {
+                "title": normalize_task_title(raw_title),
+                "source_text": raw_title,
+                "completed": match.group("state").lower() == "x",
+                "line": line_number,
+            }
+        )
+    return tasks
+
+
+def extract_frame_docs_content(frames_path: Path) -> str:
+    text = frames_path.read_text(encoding="utf-8", errors="ignore").strip()
+    if not text:
+        raise ValueError(f"Frames file is empty: {frames_path}")
+    if "\n## Frames" in text:
+        content = text.split("\n## Frames", 1)[1].strip()
+        content = re.sub(r"^\n*", "", content)
+        if content:
+            return content
+    return text
+
+
+def build_task_frame_docs_section(repo: Path, frames_path: Path) -> str:
+    content = extract_frame_docs_content(frames_path)
+    return "\n".join(
+        [
+            "## Frame Documentation",
+            "",
+            "The user approved using extracted frames as task documentation.",
+            f"Source frames file: `{rel(frames_path, repo)}`",
+            "",
+            FRAME_DOCS_START,
+            content,
+            FRAME_DOCS_END,
+        ]
+    )
+
+
+def upsert_task_frame_docs(tasks_text: str, section: str) -> str:
+    if FRAME_DOCS_START in tasks_text and FRAME_DOCS_END in tasks_text:
+        start = tasks_text.index(FRAME_DOCS_START)
+        end = tasks_text.index(FRAME_DOCS_END, start) + len(FRAME_DOCS_END)
+        heading_start = tasks_text.rfind("\n## Frame Documentation", 0, start)
+        if heading_start == -1:
+            heading_start = start
+        else:
+            heading_start += 1
+        updated = tasks_text[:heading_start].rstrip() + "\n\n" + section + tasks_text[end:].rstrip() + "\n"
+        return updated
+    return tasks_text.rstrip() + "\n\n" + section + "\n"
+
+
+def apply_task_frame_docs(repo: Path, tasks_path: Path, frames_path: Path, confirm: bool) -> int:
+    if not tasks_path.exists():
+        print(f"Tasks file not found: {tasks_path}", file=sys.stderr)
+        return 3
+    if not frames_path.exists():
+        print(f"Frames file not found: {frames_path}", file=sys.stderr)
+        return 3
+    try:
+        section = build_task_frame_docs_section(repo, frames_path)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 4
+    original = tasks_path.read_text(encoding="utf-8", errors="ignore")
+    updated = upsert_task_frame_docs(original, section)
+    changed = updated != original
+    if not confirm:
+        print(
+            json.dumps(
+                {
+                    "tasks": rel(tasks_path, repo),
+                    "frames": rel(frames_path, repo),
+                    "would_update": changed,
+                    "requires_confirm_to_write": changed,
+                    "section_preview": section,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    if changed:
+        tasks_path.write_text(updated, encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "tasks": rel(tasks_path, repo),
+                "frames": rel(frames_path, repo),
+                "updated": changed,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def jira_issue_body(task: dict, evidence: dict[str, str | None]) -> str:
+    lines = [
+        "Generated from video-to-tasks output.",
+        "",
+        "## Source Task",
+        f"- {task['source_text']}",
+        f"- Source line: {task['line']}",
+        "",
+        "## Evidence",
+    ]
+    if evidence.get("video"):
+        lines.append(f"- Video: `{evidence['video']}`")
+    if evidence.get("requirements"):
+        lines.append(f"- Requirements: `{evidence['requirements']}`")
+    if evidence.get("frames"):
+        lines.append(f"- Frames: `{evidence['frames']}`")
+    if evidence.get("frame_image_upload"):
+        lines.append(f"- Frame image upload: {evidence['frame_image_upload']}")
+    if not any(evidence.values()):
+        lines.append("- No evidence file paths were provided in this draft command.")
+    lines.extend(
+        [
+            "",
+            "## Acceptance Notes",
+            "- Confirm the task still matches the reviewed transcript and frame evidence.",
+            "- Add project-specific fields, priority, assignee, sprint, or component before creation if needed.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def collect_frame_images(repo: Path, frames_path: Path | None, video_path: Path | None, frame_images_dir: Path | None) -> list[str]:
+    _, output_dir, _ = ensure_dirs(repo)
+    candidates: list[Path] = []
+    if frame_images_dir:
+        candidates.append(frame_images_dir)
+    if video_path:
+        candidates.append(output_dir / f"{video_path.stem}-frames")
+    if frames_path and frames_path.name.endswith("-frames.md"):
+        candidates.append(frames_path.with_name(frames_path.stem))
+
+    for directory in dedupe_paths(candidates):
+        if not directory.exists() or not directory.is_dir():
+            continue
+        images = sorted(path for path in directory.rglob("*") if path.is_file() and path.suffix.lower() in FRAME_IMAGE_EXTS)
+        if images:
+            return [rel(path, repo) or str(path) for path in images]
+    return []
+
+
+def write_jira_drafts(
+    repo: Path,
+    tasks_path: Path,
+    requirements_path: Path | None,
+    frames_path: Path | None,
+    video_path: Path | None,
+    project: str | None,
+    board: str | None,
+    issue_type: str,
+    labels: list[str],
+    send_to_backlog: bool,
+    output_language: str | None,
+    attach_frame_images: bool,
+    frame_images_dir: Path | None,
+    output_stem: str | None,
+) -> tuple[Path, Path, int]:
+    _, output_dir, _ = ensure_dirs(repo)
+    task_items = parse_task_items(tasks_path)
+    if not task_items:
+        raise ValueError(f"No Markdown checkbox tasks found in {tasks_path}")
+
+    stem = output_stem or tasks_path.stem
+    evidence = {
+        "video": rel(video_path, repo) if video_path else None,
+        "requirements": rel(requirements_path, repo) if requirements_path else None,
+        "frames": rel(frames_path, repo) if frames_path else None,
+        "frame_image_upload": "attach extracted frame images after final approval" if attach_frame_images else "link frame evidence only",
+    }
+    frame_image_paths = collect_frame_images(repo, frames_path, video_path, frame_images_dir) if attach_frame_images else []
+    issues = []
+    for task in task_items:
+        issues.append(
+            {
+                "title": task["title"],
+                "body": jira_issue_body(task, evidence),
+                "labels": labels,
+                "source_task": {
+                    "text": task["source_text"],
+                    "line": task["line"],
+                    "completed": task["completed"],
+                },
+                "evidence": evidence,
+                "frame_image_attachments": frame_image_paths,
+            }
+        )
+
+    payload = {
+        "tool": "jira",
+        "source_tasks": rel(tasks_path, repo),
+        "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "project": project,
+        "board": board,
+        "issue_type": issue_type,
+        "send_to_backlog": send_to_backlog,
+        "output_language": output_language or "same as source video/transcript",
+        "attach_frame_images": attach_frame_images,
+        "frame_image_paths": frame_image_paths,
+        "frame_image_upload_policy": "Attach these images through Jira MCP only after the user approves issue creation and frame upload.",
+        "approval_required": True,
+        "creation_policy": "Create issues only after the user reviews these drafts and explicitly approves Jira MCP actions.",
+        "issues": issues,
+    }
+
+    json_path = output_dir / f"{stem}-jira-issue-drafts.json"
+    md_path = output_dir / f"{stem}-jira-issue-drafts.md"
+    json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    md_lines = [
+        f"# Jira Issue Drafts: {stem}",
+        "",
+        f"- Source tasks: `{rel(tasks_path, repo)}`",
+        f"- Project: `{project or 'TBD'}`",
+        f"- Board: `{board or 'TBD'}`",
+        f"- Issue type: `{issue_type}`",
+        f"- Send to backlog: `{str(send_to_backlog).lower()}`",
+        f"- Output language: `{output_language or 'same as source video/transcript'}`",
+        f"- Attach frame images: `{str(attach_frame_images).lower()}`",
+        "- Approval required: `true`",
+        "",
+        "Review these drafts with the user before creating Jira issues through MCP.",
+        "",
+    ]
+    if attach_frame_images:
+        md_lines.extend(["## Frame Image Attachments", ""])
+        if frame_image_paths:
+            md_lines.extend([f"- `{path}`" for path in frame_image_paths])
+        else:
+            md_lines.append("- No extracted frame image files were found for attachment.")
+        md_lines.extend(["", "Attach frame images through Jira MCP only after final user approval.", ""])
+    md_lines.extend(["## Drafts", ""])
+    for index, issue in enumerate(issues, start=1):
+        md_lines.extend(
+            [
+                f"### {index}. {issue['title']}",
+                "",
+                f"- Labels: `{', '.join(issue['labels']) if issue['labels'] else 'none'}`",
+                f"- Source task line: `{issue['source_task']['line']}`",
+                "",
+                "```text",
+                issue["body"],
+                "```",
+                "",
+            ]
+        )
+    md_path.write_text("\n".join(md_lines).rstrip() + "\n", encoding="utf-8")
+    return json_path, md_path, len(issues)
+
+
 def transcript_segments(path: Path) -> list[dict]:
     text = path.read_text(encoding="utf-8", errors="ignore")
     if path.suffix.lower() == ".vtt":
@@ -624,6 +1027,98 @@ def extract_frames(repo: Path, video_name: str, before: float, after: float, res
     return 0
 
 
+def retention_candidates(repo: Path, video_name: str) -> dict[str, list[Path]]:
+    input_dir, output_dir, processed_dir = ensure_dirs(repo)
+    stem = Path(video_name).stem
+    processed_video_dir = processed_dir / stem
+
+    source_videos: list[Path] = []
+    for ext in VIDEO_EXTS:
+        source_videos.extend([input_dir / f"{stem}{ext}", processed_video_dir / f"{stem}{ext}"])
+
+    audio_files: list[Path] = []
+    for ext in AUDIO_EXTS:
+        audio_files.extend([input_dir / f"{stem}{ext}", processed_video_dir / f"{stem}{ext}"])
+
+    transcript_files: list[Path] = []
+    for suffix in TRANSCRIPT_SUFFIXES:
+        transcript_files.extend([input_dir / f"{stem}{suffix}", processed_video_dir / f"{stem}{suffix}"])
+
+    frame_artifacts = [
+        output_dir / f"{stem}-frame-plan.json",
+        output_dir / f"{stem}-frames.md",
+        output_dir / f"{stem}-frames",
+    ]
+
+    return {
+        "source_videos": dedupe_paths([path for path in source_videos if path.exists()]),
+        "audio": dedupe_paths([path for path in audio_files if path.exists()]),
+        "transcripts": dedupe_paths([path for path in transcript_files if path.exists()]),
+        "frame_artifacts": dedupe_paths([path for path in frame_artifacts if path.exists()]),
+    }
+
+
+def cleanup_retention(repo: Path, video_name: str, policy: str, confirm: bool) -> int:
+    if policy not in RETENTION_POLICIES:
+        print(f"Unknown retention policy: {policy}", file=sys.stderr)
+        return 2
+    candidates = retention_candidates(repo, video_name)
+    delete_categories = {
+        "final-only": ["source_videos", "audio", "transcripts", "frame_artifacts"],
+        "transcripts": ["source_videos", "audio", "frame_artifacts"],
+        "transcripts-audio": ["source_videos", "frame_artifacts"],
+        "keep-all": [],
+    }[policy]
+    delete_paths = dedupe_paths([path for category in delete_categories for path in candidates[category]])
+    keep_categories = [category for category in candidates if category not in delete_categories]
+    keep_paths = dedupe_paths([path for category in keep_categories for path in candidates[category]])
+
+    if not confirm or not delete_paths:
+        print(
+            json.dumps(
+                {
+                    "policy": policy,
+                    "description": RETENTION_POLICIES[policy],
+                    "requires_confirm_to_delete": bool(delete_paths),
+                    "would_delete": [rel(path, repo) for path in delete_paths],
+                    "would_keep_processing_files": [rel(path, repo) for path in keep_paths],
+                    "final_artifacts_policy": "Requirements, tasks/cards, QA, validation notes, Jira drafts, and upload reports are kept.",
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    deleted: list[str] = []
+    errors: list[dict[str, str]] = []
+    for path in delete_paths:
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+            deleted.append(rel(path, repo) or str(path))
+        except OSError as exc:
+            errors.append({"path": rel(path, repo) or str(path), "error": str(exc)})
+
+    print(
+        json.dumps(
+            {
+                "policy": policy,
+                "description": RETENTION_POLICIES[policy],
+                "deleted": deleted,
+                "kept_processing_files": [rel(path, repo) for path in keep_paths if path.exists()],
+                "final_artifacts_policy": "Requirements, tasks/cards, QA, validation notes, Jira drafts, and upload reports are kept.",
+                "errors": errors,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 1 if errors else 0
+
+
 def archive(repo: Path, video_name: str) -> int:
     input_dir, _, processed_dir = ensure_dirs(repo)
     video = resolve_video(repo, video_name)
@@ -657,10 +1152,13 @@ def cmd_check(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     input_dir, output_dir, processed_dir = ensure_dirs(repo)
     openai_key, key_source = read_openai_key(repo)
+    prefs_path = preferences_path(repo)
     payload = {
         "input_dir": rel(input_dir, repo),
         "output_dir": rel(output_dir, repo),
         "processed_dir": rel(processed_dir, repo),
+        "preferences_file": rel(prefs_path, repo),
+        "preferences_exists": prefs_path.exists(),
         "ffmpeg": tool_available("ffmpeg"),
         "ffprobe": tool_available("ffprobe"),
         "local_whisper": tool_available("whisper"),
@@ -688,7 +1186,7 @@ def cmd_setup_env(args: argparse.Namespace) -> int:
             {
                 "env_file": rel(env_path, repo),
                 "openai_key_present": source is not None,
-                "message": "Add OPENAI_API_KEY to this file before using OpenAI transcription.",
+                "message": "Add OPENAI_API_KEY to this file before using OpenAI transcription. Do not paste the key into chat.",
             },
             indent=2,
             ensure_ascii=False,
@@ -745,6 +1243,165 @@ def cmd_frame_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_jira_drafts(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    try:
+        preferences, _ = read_preferences(repo)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+    tasks_path = resolve_repo_path(repo, args.tasks)
+    if tasks_path is None or not tasks_path.exists():
+        print(f"Tasks file not found: {tasks_path}", file=sys.stderr)
+        return 3
+    requirements_path = resolve_repo_path(repo, args.requirements)
+    if args.requirements and (requirements_path is None or not requirements_path.exists()):
+        print(f"Requirements file not found: {requirements_path}", file=sys.stderr)
+        return 3
+    frames_path = resolve_repo_path(repo, args.frames)
+    if args.frames and (frames_path is None or not frames_path.exists()):
+        print(f"Frames file not found: {frames_path}", file=sys.stderr)
+        return 3
+    frame_images_dir = resolve_repo_path(repo, args.frame_images_dir)
+    if args.frame_images_dir and (frame_images_dir is None or not frame_images_dir.exists() or not frame_images_dir.is_dir()):
+        print(f"Frame images directory not found: {frame_images_dir}", file=sys.stderr)
+        return 3
+    video_path = resolve_video(repo, args.video) if args.video else None
+    if args.video and video_path and not video_path.exists():
+        print(f"Video file not found: {video_path}", file=sys.stderr)
+        return 3
+    jira_preferences = preferences.get("jira", {})
+    artifact_preferences = preferences.get("artifacts", {})
+    project = args.project or jira_preferences.get("project")
+    board = args.board or jira_preferences.get("board")
+    output_language = args.output_language or artifact_preferences.get("output_language")
+    send_to_backlog = args.send_to_backlog or jira_preferences.get("send_to_backlog") is True
+    attach_frame_images = args.attach_frame_images or jira_preferences.get("attach_frame_images") is True
+    try:
+        json_path, md_path, count = write_jira_drafts(
+            repo=repo,
+            tasks_path=tasks_path,
+            requirements_path=requirements_path,
+            frames_path=frames_path,
+            video_path=video_path,
+            project=project,
+            board=board,
+            issue_type=args.issue_type,
+            labels=args.label or [],
+            send_to_backlog=send_to_backlog,
+            output_language=output_language,
+            attach_frame_images=attach_frame_images,
+            frame_images_dir=frame_images_dir,
+            output_stem=args.output_stem,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 4
+    print(
+        json.dumps(
+            {
+                "jira_issue_drafts_json": rel(json_path, repo),
+                "jira_issue_drafts_md": rel(md_path, repo),
+                "issue_count": count,
+                "approval_required": True,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def cmd_task_frame_docs(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    tasks_path = resolve_repo_path(repo, args.tasks)
+    frames_path = resolve_repo_path(repo, args.frames)
+    if tasks_path is None or frames_path is None:
+        print("--tasks and --frames are required.", file=sys.stderr)
+        return 2
+    return apply_task_frame_docs(repo, tasks_path, frames_path, args.confirm)
+
+
+def cmd_cleanup(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    policy = args.policy
+    if not policy:
+        try:
+            preferences, _ = read_preferences(repo)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 3
+        policy = preferences.get("cleanup", {}).get("policy")
+    if not policy:
+        print("--policy is required unless cleanup.policy is set in preferences.", file=sys.stderr)
+        return 2
+    return cleanup_retention(repo, args.video, policy, args.confirm)
+
+
+def cmd_preferences(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    if args.action == "init":
+        path = preferences_path(repo)
+        if path.exists() and not args.force:
+            print(f"Preferences already exist: {rel(path, repo)}. Use --force to rewrite defaults.", file=sys.stderr)
+            return 4
+        written = write_preferences(repo, json.loads(json.dumps(DEFAULT_PREFERENCES)))
+        print(json.dumps({"preferences_file": rel(written, repo), "created": True}, indent=2))
+        return 0
+
+    try:
+        preferences, exists = read_preferences(repo)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+
+    if args.action == "show":
+        print(
+            json.dumps(
+                {
+                    "preferences_file": rel(preferences_path(repo), repo),
+                    "exists": exists,
+                    "preferences": preferences,
+                    "allowed_keys": PREFERENCE_KEYS,
+                    "secret_policy": "Do not store API keys, OAuth tokens, passwords, cookies, or MCP auth data here.",
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    if args.action == "set":
+        if args.key not in PREFERENCE_KEYS:
+            print(f"Unknown preference key: {args.key}", file=sys.stderr)
+            return 2
+        if args.value is None:
+            print("--value is required for preferences set.", file=sys.stderr)
+            return 2
+        try:
+            value = parse_preference_value(args.key, args.value)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        set_nested_value(preferences, args.key, value)
+        written = write_preferences(repo, preferences)
+        print(
+            json.dumps(
+                {
+                    "preferences_file": rel(written, repo),
+                    "updated": {args.key: value},
+                    "secret_policy": "Do not store API keys, OAuth tokens, passwords, cookies, or MCP auth data here.",
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    print(f"Unknown preferences action: {args.action}", file=sys.stderr)
+    return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Convert recorded walkthroughs into task-ready evidence.")
     parser.add_argument("--repo", default=".", help="Repository root (default: current directory)")
@@ -762,6 +1419,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     setup_env_p = sub.add_parser("setup-env", help="Create local .env from .env.example when missing")
     setup_env_p.set_defaults(func=cmd_setup_env)
+
+    preferences_p = sub.add_parser("preferences", help="Show or update local non-secret workflow preferences")
+    preferences_p.add_argument("action", choices=["show", "init", "set"])
+    preferences_p.add_argument("--key", choices=sorted(PREFERENCE_KEYS), help="Preference key for the set action")
+    preferences_p.add_argument("--value", help="Preference value for the set action; use null to clear")
+    preferences_p.add_argument("--force", action="store_true", help="Allow init to rewrite the local preferences file")
+    preferences_p.set_defaults(func=cmd_preferences)
 
     prepare_p = sub.add_parser("prepare", help="Extract local audio for videos")
     prepare_p.set_defaults(func=cmd_prepare)
@@ -793,6 +1457,34 @@ def build_parser() -> argparse.ArgumentParser:
     frames_p.add_argument("--after", type=float, default=1.0)
     frames_p.add_argument("--resolution", type=int, default=1024)
     frames_p.set_defaults(func=lambda args: extract_frames(Path(args.repo).resolve(), args.video, args.before, args.after, args.resolution))
+
+    jira_p = sub.add_parser("jira-drafts", help="Create Jira issue drafts from generated Markdown task checkboxes")
+    jira_p.add_argument("--tasks", required=True, help="Path to generated tasks Markdown file")
+    jira_p.add_argument("--requirements", help="Optional requirements summary path to link as evidence")
+    jira_p.add_argument("--frames", help="Optional evidence frames Markdown path to link as evidence")
+    jira_p.add_argument("--video", help="Optional source video path or name to link as evidence")
+    jira_p.add_argument("--project", help="Jira project key or name for draft metadata")
+    jira_p.add_argument("--board", help="Jira board name or id for draft metadata")
+    jira_p.add_argument("--issue-type", default="Task", help="Jira issue type label for draft metadata")
+    jira_p.add_argument("--label", action="append", help="Label to include on every draft issue; repeatable")
+    jira_p.add_argument("--send-to-backlog", action="store_true", help="Mark drafts for backlog upload after approval")
+    jira_p.add_argument("--output-language", help="Language requested for Jira draft/card output")
+    jira_p.add_argument("--attach-frame-images", action="store_true", help="Mark drafts so approved Jira upload should attach extracted frame images")
+    jira_p.add_argument("--frame-images-dir", help="Optional extracted frame image directory; defaults to <video-stem>-frames when available")
+    jira_p.add_argument("--output-stem", help="Output filename stem; defaults to the tasks filename stem")
+    jira_p.set_defaults(func=cmd_jira_drafts)
+
+    task_frame_p = sub.add_parser("task-frame-docs", help="Preview or add extracted frame documentation to a tasks Markdown file")
+    task_frame_p.add_argument("--tasks", required=True, help="Path to generated tasks Markdown file")
+    task_frame_p.add_argument("--frames", required=True, help="Path to generated frames Markdown file")
+    task_frame_p.add_argument("--confirm", action="store_true", help="Actually update the tasks file; omit to preview only")
+    task_frame_p.set_defaults(func=cmd_task_frame_docs)
+
+    cleanup_p = sub.add_parser("cleanup", help="Preview or apply post-processing retention cleanup")
+    cleanup_p.add_argument("--video", required=True, help="Video filename or stem to clean up")
+    cleanup_p.add_argument("--policy", choices=sorted(RETENTION_POLICIES), help="Retention policy to apply; defaults to cleanup.policy preference when set")
+    cleanup_p.add_argument("--confirm", action="store_true", help="Actually delete files; omit to preview only")
+    cleanup_p.set_defaults(func=cmd_cleanup)
 
     archive_p = sub.add_parser("archive", help="Move source media/transcript into processed")
     archive_p.add_argument("--video", required=True)

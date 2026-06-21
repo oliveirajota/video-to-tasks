@@ -6,6 +6,7 @@
 - Transcript:
 - Evidence frames:
 - Generated at:
+- Output language:
 
 ## Executive Summary
 

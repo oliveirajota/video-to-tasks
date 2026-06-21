@@ -71,7 +71,7 @@ If no local `.env` file exists, create one from `.env.example`:
 python3 scripts/video_to_tasks.py setup-env
 ```
 
-Then ask the user to add `OPENAI_API_KEY` to `.env`. Do not ask the user to paste the key into chat.
+Then ask the user to add `OPENAI_API_KEY` to `.env`. Do not ask the user to paste the key into chat. If the user needs help, tell them the exact file path and ask them to point the agent to the file after saving it.
 
 Required permission prompt:
 

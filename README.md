@@ -51,6 +51,7 @@ docs/video-to-tasks/input/
 
 1. **Prepare the video**
    - Import an accessible recording path into `docs/video-to-tasks/input/`, or create the folder and ask the user to place recordings there.
+   - Check local non-secret workflow preferences when present.
    - Extract audio locally with `ffmpeg`.
    - Detect an existing transcript if the user already provided one.
 
@@ -69,15 +70,18 @@ docs/video-to-tasks/input/
    - Use frames to ground phrases like "this area" in concrete UI evidence.
 
 5. **Create work artifacts**
+   - Ask which language to use for requirements, tasks, QA notes, validation notes, and external card drafts.
+   - Prefer the same language as the video/transcript unless the user chooses another language.
    - Requirements summary.
    - Task list.
    - QA script.
    - Validation notes.
-   - Optional issue-card suggestions that can later be copied into tools like Jira, GitHub Issues, Linear, or similar task trackers.
+   - Optional Jira issue drafts that can be reviewed before an agent creates issues through an approved MCP action.
 
-6. **Archive source media**
-   - Move source video, extracted audio, and transcript into `docs/video-to-tasks/processed/`.
-   - Keep generated work artifacts in `docs/video-to-tasks/output/`.
+6. **Choose what to keep**
+   - Ask whether to keep or delete local processing files after outputs are confirmed.
+   - Always keep final work artifacts: requirements, task lists/cards, QA notes, validation notes, Jira drafts, and upload reports.
+   - Use the selected retention policy to keep or delete source video, extracted audio, transcripts, frame plans, and extracted frame dumps.
 
 ## Relationship To `claude-video`
 
@@ -119,6 +123,7 @@ Then run:
 
 ```bash
 python3 scripts/video_to_tasks.py check
+python3 scripts/video_to_tasks.py preferences show
 python3 scripts/video_to_tasks.py prepare
 python3 scripts/video_to_tasks.py frame-plan --video <video-file-name>
 python3 scripts/video_to_tasks.py extract-frames --video <video-file-name>
@@ -154,6 +159,72 @@ Add `OPENAI_API_KEY` to `.env`, then run OpenAI transcription only after approvi
 python3 scripts/video_to_tasks.py transcribe-openai --video <video-file-name> --confirm-openai
 ```
 
+Never paste API keys into chat. Put keys in local ignored files such as `.env`, then point the agent to the file path.
+
+Create local non-secret preferences when you want future runs to remember defaults:
+
+```bash
+python3 scripts/video_to_tasks.py preferences init
+python3 scripts/video_to_tasks.py preferences set --key artifacts.output_language --value pt-BR
+python3 scripts/video_to_tasks.py preferences show
+```
+
+Preferences live in `.video-to-tasks/preferences.json`, which is ignored by git. They can store defaults such as output language, Jira project/board, frame handling, and cleanup policy. They must not store API keys, tokens, passwords, cookies, MCP auth data, or Jira credentials. See [docs/preferences.md](docs/preferences.md).
+
+`jira-drafts` uses saved Jira/language/frame-upload defaults when matching command flags are omitted. `cleanup` can use a saved `cleanup.policy` when `--policy` is omitted, but it still previews first and deletes only with `--confirm`.
+
+Create local Jira issue drafts from a generated task checklist:
+
+```bash
+python3 scripts/video_to_tasks.py jira-drafts --tasks docs/video-to-tasks/output/<name>-tasks.md --output-language "same as source video/transcript"
+```
+
+Jira drafts are preview artifacts. Agents should create Jira issues only after the user chooses Jira, confirms the target project or board, decides whether to send issues to backlog, chooses whether frame images should be attached, reviews the drafts, and explicitly approves MCP creation. See [docs/jira-integration.md](docs/jira-integration.md).
+
+Before embedding frames directly in the task list, ask whether the user wants that:
+
+```text
+Do you want me to add extracted frames directly to the task document?
+
+1. Add frame documentation to the tasks Markdown file. Use this when the task list should be self-contained.
+2. Keep frames in the separate evidence file only. Use this when you want a lighter task list.
+```
+
+Preview the task document update first:
+
+```bash
+python3 scripts/video_to_tasks.py task-frame-docs --tasks docs/video-to-tasks/output/<name>-tasks.md --frames docs/video-to-tasks/output/<name>-frames.md
+```
+
+Apply it only after approval:
+
+```bash
+python3 scripts/video_to_tasks.py task-frame-docs --tasks docs/video-to-tasks/output/<name>-tasks.md --frames docs/video-to-tasks/output/<name>-frames.md --confirm
+```
+
+After outputs are confirmed, choose what to keep from local processing files:
+
+```text
+How should I handle local processing files for this video?
+
+1. Delete processing files; keep final artifacts only. Keeps requirements, task lists/cards, QA, validation, Jira drafts, and upload reports. Deletes source video, extracted audio, transcripts, frame plan, and extracted frames.
+2. Keep transcripts only. Keeps final artifacts and transcript files. Deletes source video, extracted audio, frame plan, and extracted frames.
+3. Keep transcripts and extracted audio. Keeps final artifacts, transcript files, and extracted audio. Deletes source video, frame plan, and extracted frames.
+4. Keep everything. Leaves source video, extracted audio, transcripts, frame plan, extracted frames, and final artifacts in place.
+```
+
+Preview cleanup first:
+
+```bash
+python3 scripts/video_to_tasks.py cleanup --video <video-file-name> --policy final-only
+```
+
+Apply cleanup only after the user confirms:
+
+```bash
+python3 scripts/video_to_tasks.py cleanup --video <video-file-name> --policy final-only --confirm
+```
+
 Accepted transcript names include:
 
 ```text
@@ -175,10 +246,12 @@ Accepted transcript names include:
 
 - `docs/`: workflow documentation, including the transcription integration roadmap.
 - `docs/agent-workflows.md`: Codex and Claude Code workflow entrypoints.
-- `docs/integration-roadmap.md`: planned integrations for issue/task trackers such as Jira and GitHub Issues.
+- `docs/integration-roadmap.md`: current and planned integrations for issue/task trackers.
+- `docs/jira-integration.md`: Jira draft generation and Atlassian MCP upload workflow.
+- `docs/preferences.md`: local non-secret preference storage and secret-handling rules.
 - `CHANGELOG.md`: versioned release notes.
 - `scripts/`: deterministic helper scripts.
-- `templates/`: artifact templates for requirements, tasks, QA, and validation.
+- `templates/`: artifact templates for requirements, tasks, QA, validation, Jira drafts, upload reports, and preferences.
 - `skills/`: portable Codex and Claude adapter skills.
 - `.claude/`: project-level Claude Code skill and `/video-to-tasks` command.
 - `vendor/claude-video/`: attribution and upstream license for the originating video-inspection pattern.
@@ -197,4 +270,4 @@ See [docs/agent-workflows.md](docs/agent-workflows.md) for the canonical agent c
 
 Do not commit source recordings, extracted audio, generated transcripts, temporary frames, `.env` files, or API keys.
 
-The default `.gitignore` excludes local workflow input/output media folders.
+The default `.gitignore` excludes local workflow input/output media folders and `.video-to-tasks/` preferences.

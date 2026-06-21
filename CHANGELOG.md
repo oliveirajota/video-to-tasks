@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-06-21
+
+### Added
+
+- Added `jira-drafts` to generate Jira-ready JSON and Markdown issue previews from generated Markdown task checklists.
+- Added Jira integration documentation covering Atlassian MCP setup references, draft review, target project/board selection, backlog choice, and final user approval before issue creation.
+- Added Jira issue draft and Jira upload report templates for agent-led upload workflows.
+- Added output-language guidance so agents ask which language to use for artifacts and external cards, defaulting to the video/transcript language.
+- Added `cleanup` for preview-first retention cleanup of source videos, extracted audio, transcripts, frame plans, and extracted frames while preserving final work artifacts.
+- Added Jira frame-image attachment guidance and `jira-drafts --attach-frame-images` metadata for approved MCP uploads.
+- Added `task-frame-docs` for preview-first embedding of extracted frame documentation into generated task Markdown files.
+- Added ignored local preferences support for remembering non-secret workflow defaults across runs.
+
+### Changed
+
+- Updated Codex, Claude Code, and portable Claude workflow instructions to offer Jira as an opt-in external upload target after task artifacts are generated.
+- Updated Codex, Claude Code, and portable Claude workflow instructions to ask which local processing files the user wants to keep after outputs are confirmed.
+- Updated Codex, Claude Code, and portable Claude workflow instructions to ask before adding frame documentation to tasks Markdown files.
+- Strengthened secret-handling guidance so agents point users to local files or MCP client setup instead of asking for keys in prompts.
+
 ## [0.1.2] - 2026-06-21
 
 ### Changed
@@ -43,7 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Updated transcription docs, roadmap, and agent skills so local transcription sits beside manual transcripts and OpenAI API transcription.
 - Documented that this repository integrates with local transcription commands but does not install Whisper, pull Docker images, or configure CUDA/PyTorch.
 
-[Unreleased]: https://github.com/oliveirajota/video-to-tasks/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/oliveirajota/video-to-tasks/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/oliveirajota/video-to-tasks/releases/tag/v0.1.3
 [0.1.2]: https://github.com/oliveirajota/video-to-tasks/releases/tag/v0.1.2
 [0.1.1]: https://github.com/oliveirajota/video-to-tasks/releases/tag/v0.1.1
 [0.1.0]: https://github.com/oliveirajota/video-to-tasks/releases/tag/v0.1.0

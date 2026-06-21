@@ -2,6 +2,7 @@
 
 ## Setup
 
+- Output language:
 - Environment:
 - User role:
 - Test data:

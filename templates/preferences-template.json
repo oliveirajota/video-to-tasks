@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "transcription": {
+    "preferred_method": null
+  },
+  "artifacts": {
+    "output_language": null,
+    "embed_frame_docs": null
+  },
+  "jira": {
+    "project": null,
+    "board": null,
+    "send_to_backlog": null,
+    "attach_frame_images": null
+  },
+  "cleanup": {
+    "policy": null
+  }
+}

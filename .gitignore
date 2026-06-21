@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+.video-to-tasks/
 *.pem
 *.key
 *.token
