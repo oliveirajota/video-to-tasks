@@ -20,6 +20,24 @@ Follow the repository workflow in `README.md`, `docs/workflow.md`, and `docs/tra
 9. Inspect transcript and selected frames together.
 10. Write requirements, tasks, QA, and validation notes under `docs/video-to-tasks/output/`.
 
+## Command Sequence
+
+```bash
+python3 scripts/video_to_tasks.py import --source <path>
+python3 scripts/video_to_tasks.py check
+python3 scripts/video_to_tasks.py prepare
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper
+python3 scripts/video_to_tasks.py frame-plan --video <video-file-name>
+python3 scripts/video_to_tasks.py extract-frames --video <video-file-name>
+```
+
+If local Whisper is unavailable, use an existing transcript or request explicit approval before OpenAI transcription:
+
+```bash
+python3 scripts/video_to_tasks.py setup-env
+python3 scripts/video_to_tasks.py transcribe-openai --video <video-file-name> --confirm-openai
+```
+
 ## Rules
 
 - Treat the transcript as the user intent source.

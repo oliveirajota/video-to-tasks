@@ -40,6 +40,24 @@ Use this skill to follow the `video-to-tasks` workflow. The workflow is transcri
 6. Archive source media only after outputs are saved.
    - Use `scripts/video_to_tasks.py archive --video <video-file-name>`.
 
+## Command Sequence
+
+```bash
+python3 scripts/video_to_tasks.py import --source <path>
+python3 scripts/video_to_tasks.py check
+python3 scripts/video_to_tasks.py prepare
+python3 scripts/video_to_tasks.py transcribe-local --video <video-file-name> --provider whisper
+python3 scripts/video_to_tasks.py frame-plan --video <video-file-name>
+python3 scripts/video_to_tasks.py extract-frames --video <video-file-name>
+```
+
+If local Whisper is unavailable, use an existing transcript or request explicit approval before OpenAI transcription:
+
+```bash
+python3 scripts/video_to_tasks.py setup-env
+python3 scripts/video_to_tasks.py transcribe-openai --video <video-file-name> --confirm-openai
+```
+
 ## Guardrails
 
 - Do not commit videos, extracted audio, generated transcripts, frame dumps, `.env`, or API keys.

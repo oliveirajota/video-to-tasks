@@ -182,11 +182,23 @@ Accepted transcript names include:
 ## Repository Contents
 
 - `docs/`: workflow documentation, including the transcription integration roadmap.
+- `docs/agent-workflows.md`: Codex and Claude Code workflow entrypoints.
 - `docs/integration-roadmap.md`: planned integrations for issue/task trackers such as Jira and GitHub Issues.
 - `scripts/`: deterministic helper scripts.
 - `templates/`: artifact templates for requirements, tasks, QA, and validation.
-- `skills/`: Codex and Claude adapter skills.
+- `skills/`: portable Codex and Claude adapter skills.
+- `.claude/`: project-level Claude Code skill and `/video-to-tasks` command.
 - `vendor/claude-video/`: attribution and upstream license for the originating video-inspection pattern.
+
+## Agent Workflows
+
+Codex and Claude Code can run the same workflow through repository-provided adapters:
+
+- Codex skill adapter: `skills/codex/SKILL.md`
+- Claude Code project skill: `.claude/skills/video-to-tasks/SKILL.md`
+- Claude Code slash command: `.claude/commands/video-to-tasks.md`
+
+See [docs/agent-workflows.md](docs/agent-workflows.md) for the canonical agent command sequence and guardrails.
 
 ## Privacy
 
