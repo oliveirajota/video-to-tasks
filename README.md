@@ -16,17 +16,9 @@ What work should be done based on this recorded explanation?
 
 The workflow is transcript-first. It extracts or receives the spoken explanation, finds intent-rich moments like "this button", "when I click here", "the problem is here", and "this should become", then extracts frames around those moments. An AI agent reviews the transcript plus the targeted frames to produce requirements, implementation tasks, QA notes, and validation plans.
 
-## Recent Updates
+## Changelog
 
-### v0.1.0 - Local Whisper Integration
-
-- Added `transcribe-local` for local transcription providers, with Whisper as the first supported provider.
-- Local Whisper output now defaults to timestamped VTT so `frame-plan` can extract frames around real spoken moments.
-- Added `--output-format vtt|srt|txt` for local transcription output control.
-- Added `--command-template` and `VIDEO_TO_TASKS_WHISPER_COMMAND_TEMPLATE` support for custom local runners, including Docker wrappers.
-- Updated transcript discovery to prefer timestamped `.transcript.vtt` and `.transcript.srt` files before plain text or Markdown transcripts.
-- Updated the transcription docs, roadmap, and agent skills so local transcription sits beside manual transcripts and OpenAI API transcription.
-- The repository still does not install Whisper, pull Docker images, or configure CUDA/PyTorch; it only integrates with local transcription commands that are already configured outside the repo.
+Release notes live in [CHANGELOG.md](CHANGELOG.md).
 
 ## How To Record A Useful Video
 
@@ -184,6 +176,7 @@ Accepted transcript names include:
 - `docs/`: workflow documentation, including the transcription integration roadmap.
 - `docs/agent-workflows.md`: Codex and Claude Code workflow entrypoints.
 - `docs/integration-roadmap.md`: planned integrations for issue/task trackers such as Jira and GitHub Issues.
+- `CHANGELOG.md`: versioned release notes.
 - `scripts/`: deterministic helper scripts.
 - `templates/`: artifact templates for requirements, tasks, QA, and validation.
 - `skills/`: portable Codex and Claude adapter skills.
